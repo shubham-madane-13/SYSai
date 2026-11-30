@@ -1,0 +1,89 @@
+\relax 
+\@writefile{toc}{\contentsline {section}{\numberline {I}Introduction}{1}{}\protected@file@percent }
+\citation{beyer2016sre}
+\citation{leys2013mad}
+\citation{rousseeuw1993alternatives}
+\citation{chandola2009survey}
+\citation{hodge2004survey}
+\citation{liu2008isolation}
+\citation{ahmad2017unsupervised}
+\citation{siffer2017anomaly}
+\citation{ribeiro2016why}
+\citation{lundberg2017unified}
+\citation{amershi2019guidelines}
+\@writefile{toc}{\contentsline {section}{\numberline {II}Literature Review}{2}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {II-A}}Statistical Baselines in System Monitoring}{2}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {II-B}}Robust Scale Estimation}{2}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {II-C}}Unsupervised Anomaly Detection for Telemetry}{2}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {II-D}}Explainability and Human-in-the-Loop Control}{2}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {II-E}}Identification of the Research Gap}{2}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {III}System Architecture and Methodology}{2}{}\protected@file@percent }
+\citation{borse2026railreserve}
+\citation{borse2026railreserve}
+\citation{rodola2023psutil}
+\citation{rousseeuw1993alternatives}
+\citation{leys2013mad}
+\@writefile{lof}{\contentsline {figure}{\numberline {1}{\ignorespaces Layered architecture of SYSTEMOS, drawn with the same diagrammatic convention as the hybrid multi-agent architecture figure in Borse and A.~M. \cite  {borse2026railreserve}: cylindrical nodes denote persisted data stores and dashed bounding boxes group modules that share a single responsibility. The statistical and machine learning layers in the Analysis Layer consume identical telemetry independently and are combined only at the fusion stage in the Deterministic Decision Backend, so a failure in the machine learning path degrades the system to the statistical path rather than interrupting monitoring.}}{3}{}\protected@file@percent }
+\newlabel{fig:arch}{{1}{3}{}{figure.1}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {III-A}}Telemetry Acquisition and Windowed Features}{3}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {III-B}}Per-Machine Adaptive Threshold Learning}{3}{}\protected@file@percent }
+\citation{liu2008isolation}
+\citation{pedregosa2011scikit}
+\citation{hyndman2021forecasting}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {III-C}}Unsupervised Multivariate Anomaly Detection}{4}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {III-D}}Short-Horizon Predictive Analysis}{4}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {III-E}}Intelligence Fusion by Corroboration}{4}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {III-F}}Explainable Application Review Scoring}{5}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {III-G}}Permission-Based Graceful Closure}{5}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {III-H}}Feedback Learning and System Health Score}{5}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {IV}System Implementation}{6}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {IV-A}}Module Organisation and Failure Isolation}{6}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {IV-B}}Storage and Schema Migration}{6}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {IV-C}}Model Lifecycle and Background Training}{6}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {IV-D}}Interface and Simulation Mode}{6}{}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {2}{\ignorespaces Adaptive threshold approval interface showing the active threshold and the newly learned proposal side by side, with confidence, sample count and the supporting robust statistics. No learned threshold takes effect without explicit approval.}}{6}{}\protected@file@percent }
+\newlabel{fig:thresholds}{{2}{6}{}{figure.2}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {V}Results and Discussion}{6}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {V-A}}Per-Machine Threshold Learning}{6}{}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {I}{\ignorespaces Thresholds Learned From Host Telemetry}}{7}{}\protected@file@percent }
+\newlabel{tab:thresholds}{{I}{7}{}{table.1}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {V-B}}Adaptive Versus Fixed Threshold Behaviour}{7}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {V-C}}Whole-Machine Review Scan}{7}{}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {3}{\ignorespaces Overview showing the health score with its five named deduction components and an attributed reason for the change, alongside model status and optimization statistics. Quantities that have not been measured, such as released memory, are reported as unmeasured rather than as zero.}}{7}{}\protected@file@percent }
+\newlabel{fig:overview}{{3}{7}{}{figure.3}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {V-D}}Live Operational Verification of the Review Gate}{7}{}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {4}{\ignorespaces Explainable application review suggestion. The review score decomposes into its four named contributing factors, and the four user actions correspond to approval, retention, deferral and permanent suppression.}}{8}{}\protected@file@percent }
+\newlabel{fig:review}{{4}{8}{}{figure.4}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {5}{\ignorespaces Live capture of the adaptive-threshold interface during the evaluation window. The proposed CPU boundary (right) differs from the currently approved one (left) by 31\%, and the interface surfaces the resulting review warning rather than applying the proposal automatically, directly exhibiting the Eq.~(5) review-gate rule under organically occurring drift rather than a constructed scenario.}}{8}{}\protected@file@percent }
+\newlabel{fig:reviewgate}{{5}{8}{}{figure.5}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {V-E}}Detection Under Controlled Conditions}{8}{}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {6}{\ignorespaces Simulation output for the memory pressure scenario. Threshold learning uses the calm phase only; the in-memory demonstration model flags 12 of 12 event windows against 4 of 12 baseline windows; the forecast saturates at the domain bound; and fusion reports MEDIUM from two corroborating sources rather than escalating on the model signal alone.}}{8}{}\protected@file@percent }
+\newlabel{fig:simulation}{{6}{8}{}{figure.6}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {V-F}}Computational Overhead}{8}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {V-G}}Operational Snapshot and a Direct Closure-Safety Test}{8}{}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {II}{\ignorespaces Measured System Performance}}{9}{}\protected@file@percent }
+\newlabel{tab:perf}{{II}{9}{}{table.2}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {7}{\ignorespaces A later, independent whole-machine scan on the same evaluation host, captured during this work's verification pass. Process and candidate counts differ from the Section~IV-C scan because the set of running applications had changed between sessions.}}{9}{}\protected@file@percent }
+\newlabel{fig:livescan}{{7}{9}{}{figure.7}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {III}{\ignorespaces Directly Measured Closure-Safety Test Result}}{9}{}\protected@file@percent }
+\newlabel{tab:closuretest}{{III}{9}{}{table.3}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {V-H}}Safety Verification}{9}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {\mbox  {V-I}}Failure Case Analysis and Limitations}{9}{}\protected@file@percent }
+\bibcite{beyer2016sre}{1}
+\bibcite{leys2013mad}{2}
+\bibcite{rousseeuw1993alternatives}{3}
+\bibcite{chandola2009survey}{4}
+\bibcite{hodge2004survey}{5}
+\bibcite{liu2008isolation}{6}
+\bibcite{ahmad2017unsupervised}{7}
+\bibcite{siffer2017anomaly}{8}
+\bibcite{ribeiro2016why}{9}
+\bibcite{lundberg2017unified}{10}
+\bibcite{amershi2019guidelines}{11}
+\bibcite{hyndman2021forecasting}{12}
+\bibcite{pedregosa2011scikit}{13}
+\bibcite{rodola2023psutil}{14}
+\bibcite{borse2026railreserve}{15}
+\@writefile{toc}{\contentsline {section}{\numberline {VI}Conclusion}{10}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{References}{10}{}\protected@file@percent }
+\gdef \@abspage@last{10}

@@ -1,0 +1,22 @@
+@"
+node_modules/
+.next/
+.pnpm-store/
+out/
+.env
+.env.*
+!.env.example
+!.env.sample
+.venv/
+__pycache__/
+*.pyc
+"@ | Set-Content .gitignore
+# Local runtime database files
+backend/systemos.db
+backend/systemos.db-shm
+backend/systemos.db-wal
+.venv/
+backend/.venv/
+__pycache__/
+*.py[cod]
+.env

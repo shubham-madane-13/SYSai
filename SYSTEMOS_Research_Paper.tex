@@ -1,0 +1,1109 @@
+%=============================================================================
+% SYSTEMOS - IEEE Conference Paper
+%
+% Format mirrors the reference paper (IEEEtran, two-column conference mode).
+% Compile with pdflatex (Overleaf: select pdfLaTeX).
+%
+% BEFORE SUBMITTING: fill in the author block below. Placeholders are marked.
+%=============================================================================
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric, arrows.meta, positioning, fit, backgrounds}
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\begin{document}
+
+\title{SYSTEMOS: A Self-Learning Framework for Per-Machine Adaptive
+Thresholding, Explainable Anomaly Detection and Permission-Based
+Application Optimization}
+
+%=============================================================================
+% AUTHOR BLOCK -- REPLACE PLACEHOLDERS
+%=============================================================================
+\author{
+\IEEEauthorblockN{1\textsuperscript{st} Vansh Shah}
+\IEEEauthorblockA{\textit{Department of Computer Science and Engineering} \\
+\textit{Sardar Patel Institute of Technology}\\
+Mumbai, Maharashtra, India \\
+vansh.shah24@spit.ac.in}
+\and
+\IEEEauthorblockN{2\textsuperscript{nd} Suhana Asrani}
+\IEEEauthorblockA{\textit{Department of Computer Science and Engineering} \\
+\textit{Sardar Patel Institute of Technology}\\
+Mumbai, Maharashtra, India \\
+suhana.asrani24@spit.ac.in}
+\and
+\IEEEauthorblockN{3\textsuperscript{rd} Shubham Madane}
+\IEEEauthorblockA{\textit{Department of Computer Science and Engineering} \\
+\textit{Sardar Patel Institute of Technology}\\
+Mumbai, Maharashtra, India \\
+shubham.madane24@spit.ac.in}
+}
+
+\maketitle
+
+%=============================================================================
+\begin{abstract}
+System monitoring tools report how much CPU, memory, disk and network a
+computer is using, but they rarely answer the question a user actually has:
+is this normal for \emph{this} machine? Conventional monitors apply fixed
+thresholds uniformly, so a developer workstation that habitually runs at 72\%
+memory is flagged as unhealthy indefinitely, while a lightly loaded machine
+drifting well above its own baseline goes unnoticed. This paper presents
+SYSTEMOS, a local-first framework that learns each machine's own normal
+behaviour from its observed telemetry and reasons about deviation relative to
+that learned baseline rather than to a universal constant. The system combines
+robust per-machine threshold learning using median and median absolute
+deviation statistics, unsupervised multivariate anomaly detection with an
+Isolation Forest trained on aggregated telemetry windows, short-horizon
+forecasting with explicit uncertainty bounds, and an intelligence fusion layer
+that escalates severity only when independent evidence sources agree. A
+seven-check allow-list policy governs an optional permission-based graceful
+application closure path that issues a Windows \texttt{WM\_CLOSE} request and
+never escalates to forced termination. Deployed on a Windows~11 workstation,
+the system learned a memory normal range of 64.1--83.8\% from that host's own
+history and correctly reported an observed 72.2\% reading as healthy, where a
+fixed threshold would have raised an alert. A whole-machine review scan
+profiled 284 processes and surfaced one genuine review candidate. During the
+same evaluation window the review-flagging rule was observed firing
+unprompted on organically occurring threshold drift, and the non-destructive
+closure guarantee was additionally exercised directly against a live process
+holding deliberately unsaved content, confirming that it issues exactly one
+close request and reports the process as still running rather than forcing
+it closed. The implementation is validated by 408 automated tests, including
+structural verification that no forced-termination call path exists.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Adaptive Thresholding, Isolation Forest, Explainable Anomaly Detection,
+System Telemetry, Robust Statistics, Human-in-the-Loop Optimization.
+\end{IEEEkeywords}
+
+%=============================================================================
+\section{Introduction}
+
+Performance monitoring utilities are a standard part of modern operating
+systems and server deployments. They sample processor utilization, memory
+occupancy, storage throughput and network activity, and present these
+quantities to the user as time series or ranked process tables. This
+presentation is informative but incomplete. A number on a dial tells the user
+what a resource is doing; it does not tell them whether that behaviour is
+unusual.
+
+The distinction matters because machines differ enormously. A software
+engineering workstation running containers, language servers, a browser with
+many open tabs and a virtual machine may sit comfortably at 70\% memory
+occupancy for an entire working day without any degradation in responsiveness.
+A kiosk terminal running a single application may never exceed 30\%. A fixed
+alert threshold set at, for example, 80\% memory is simultaneously too
+sensitive for the first machine, producing alerts the user quickly learns to
+ignore, and too permissive for the second, where a sustained climb from 30\%
+to 70\% is a genuine and unreported anomaly. The underlying problem is that
+the threshold encodes an assumption about a typical machine, and no particular
+machine is typical.
+
+A second limitation concerns actionability. When a monitoring tool does
+identify a problem, it typically terminates its involvement at the point of
+display. The user is shown that memory is high and left to determine which
+application is responsible, whether that application is safe to close, and
+whether closing it would help. Tools that do offer automated remediation
+generally do so by terminating processes, which is unacceptable on a desktop
+where an application may hold unsaved work or may be supporting an active
+workflow in a way that resource telemetry cannot reveal.
+
+This paper presents SYSTEMOS, a framework addressing both limitations. The
+system treats each installation as its own statistical population: thresholds
+are learned exclusively from the host's observed history, so the same reading
+may be healthy on one machine and anomalous on another. Deviation is assessed
+by combining a robust statistical layer with an unsupervised multivariate
+model, and severity is escalated only when independent evidence sources
+corroborate one another, preventing a single model prediction from raising a
+critical alert on its own. Where the system does recommend action, it produces
+an explainable review score rather than a verdict, requires explicit user
+approval, and performs closure by issuing the same polite window-close request
+that clicking a window's close button produces, so the application retains
+control over its own shutdown and any unsaved work.
+
+The principal contributions of this work are as follows. First, a per-machine
+adaptive threshold learner built on robust order statistics that explicitly
+excludes previously diagnosed anomalous periods from baseline learning, so that
+sustained degradation cannot silently be absorbed as the new normal. Second, an
+intelligence fusion layer in which alert severity is a function of the number
+of agreeing independent evidence sources rather than the confidence of any one
+of them. Third, a safety-first application closure path governed by an
+allow-list policy, verified structurally rather than by convention. Fourth, an
+explainability discipline applied throughout: every score decomposes into named
+weighted components, and quantities that have not been measured are reported as
+unmeasured rather than as zero.
+
+%=============================================================================
+\section{Literature Review}
+
+\subsection{Statistical Baselines in System Monitoring}
+Classical monitoring practice establishes a baseline from historical
+observations and raises an alert when a current sample departs from it,
+typically using the mean and standard deviation to compute a standard score.
+Site reliability practice documents the operational consequences of this
+approach at scale, in particular the tendency of statically configured alerts
+to generate volumes of low-value notifications that erode operator trust
+\cite{beyer2016sre}. The underlying weakness is well understood in the
+statistics literature: both the sample mean and the sample standard deviation
+are sensitive to the very outliers that an anomaly detector is attempting to
+identify, so a baseline contaminated by past incidents becomes progressively
+less able to detect future ones.
+
+\subsection{Robust Scale Estimation}
+Robust alternatives to the mean and standard deviation have been studied
+extensively. Leys et al. argue specifically against the use of standard
+deviation around the mean for outlier detection, recommending the median
+absolute deviation (MAD) around the median as a substantially more resistant
+alternative \cite{leys2013mad}. Rousseeuw and Croux analyse the efficiency
+characteristics of MAD and related robust scale estimators and establish the
+scaling constant required for consistency with the standard deviation under
+normality \cite{rousseeuw1993alternatives}. These results motivate the use of
+median-based statistics when a baseline must be learned from live operational
+data that cannot be guaranteed clean.
+
+\subsection{Unsupervised Anomaly Detection for Telemetry}
+Comprehensive surveys of anomaly detection \cite{chandola2009survey} and
+outlier detection methodology \cite{hodge2004survey} establish that labelled
+anomaly data is rarely available in operational settings, making unsupervised
+methods the practical default. Liu et al. introduced the Isolation Forest, which
+identifies anomalies by the expected path length required to isolate a point
+under random partitioning, achieving linear time complexity and low memory
+requirement without any density or distance computation \cite{liu2008isolation}.
+These properties make it well suited to a monitoring context where the detector
+must itself remain computationally inexpensive. For streaming telemetry
+specifically, Ahmad et al. propose a continuously learning detector for
+real-time data \cite{ahmad2017unsupervised}, and Siffer et al. apply extreme
+value theory to derive thresholds in streams without assuming an underlying
+distribution \cite{siffer2017anomaly}.
+
+\subsection{Explainability and Human-in-the-Loop Control}
+A detector that reports an anomaly without a reason transfers the diagnostic
+burden back to the user. Model-agnostic explanation methods such as LIME
+\cite{ribeiro2016why} and SHAP \cite{lundberg2017unified} address this for
+supervised classifiers by attributing predictions to input features. The
+Isolation Forest, however, provides no native per-sample feature attribution,
+so systems built on it must derive explanations by other means. Separately,
+guidelines for human-AI interaction emphasise making system capability and
+uncertainty clear and keeping consequential actions under explicit user control
+\cite{amershi2019guidelines}, which is directly relevant where a monitoring
+system proposes closing a user's applications.
+
+\subsection{Identification of the Research Gap}
+The literature reviewed above provides strong foundations in robust statistics,
+unsupervised detection and explanation, but these have not been composed into a
+single local-first desktop monitoring framework. Existing desktop monitors
+report resource usage against fixed thresholds and do not learn a per-host
+baseline. Unsupervised detectors are typically evaluated as isolated algorithms
+on benchmark datasets rather than integrated alongside a statistical layer with
+a defined corroboration policy. Systems that do act on their findings generally
+terminate processes outright, with no identity revalidation between the moment a
+recommendation is produced and the moment it is acted upon, and no defence
+against process identifier reuse in that interval. SYSTEMOS is designed to
+occupy precisely this gap: per-machine learned thresholds, a fused statistical
+and machine-learning evidence model with an explicit corroboration requirement,
+and a non-destructive, revalidated, permission-gated action path.
+
+%=============================================================================
+\section{System Architecture and Methodology}
+
+SYSTEMOS is organised as a layered pipeline in which an existing deterministic
+statistical layer and a machine learning layer consume the same telemetry
+independently, and are combined only at a late fusion stage. This separation is
+deliberate: the machine learning subsystem is wrapped at its call site such
+that any failure within it, including an absent model or a missing dependency,
+degrades the system to its statistical behaviour rather than interrupting
+monitoring. Fig.~\ref{fig:arch} shows the overall structure.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  node distance=4.2mm,
+  box/.style={draw, rounded corners=2pt, align=center, font=\scriptsize,
+              minimum width=30mm, minimum height=6mm, fill=white},
+  ml/.style={box, fill=blue!6},
+  st/.style={box, fill=gray!8},
+  dbcyl/.style={cylinder, draw, aspect=0.2,
+                minimum width=12mm, minimum height=7mm, fill=yellow!15,
+                font=\tiny, align=center},
+  grp/.style={draw, dashed, rounded corners=3pt, inner sep=1.8mm},
+  glabel/.style={font=\tiny\bfseries, inner sep=1pt},
+  arrow/.style={-{Latex[length=1.6mm]}, thin}
+]
+\node[box] (coll) {Telemetry Collector (psutil, 3\,s)};
+\node[dbcyl, below=of coll] (db) {SQLite\\Store\\(WAL)};
+\node[box, below=of db] (feat) {Windowed Feature Engineering};
+
+\node[st, below left=7mm and -16mm of feat] (stat)
+  {Statistical Layer\\\textit{z-score, percentile,}\\\textit{persistence, Rules A--E}};
+\node[ml, below right=7mm and -16mm of feat] (mlk)
+  {ML Layer\\\textit{Isolation Forest,}\\\textit{thresholds, forecasts}};
+\node[dbcyl, right=7mm of mlk] (modeldb) {Model\\Registry\\(joblib)};
+
+\node[box, below=22mm of feat] (fuse) {Intelligence Fusion (corroboration)};
+\node[box, below=of fuse] (score) {Health Score \& Review Scoring};
+\node[box, below=of score] (perm) {Permission-Based Action (WM\_CLOSE)};
+\node[box, below=of perm] (api) {REST API (23 endpoints)};
+\node[box, below=of api] (ui) {Next.js Dashboard};
+
+\begin{scope}[on background layer]
+\node[grp, fit=(stat)(mlk),
+      label={[glabel, rotate=90, anchor=south, inner sep=2pt]left:Analysis Layer}]
+  (analysisgrp) {};
+\node[grp, fit=(fuse)(score)(perm),
+      label={[glabel, rotate=90, anchor=south, inner sep=2pt]left:Decision Backend}]
+  (decgrp) {};
+\end{scope}
+
+\draw[arrow] (coll) -- (db);
+\draw[arrow] (db) -- (feat);
+\draw[arrow] (feat) -- (stat);
+\draw[arrow] (feat) -- (mlk);
+\draw[arrow] (modeldb) -- (mlk);
+\draw[arrow] (stat) |- (fuse);
+\draw[arrow] (mlk) |- (fuse);
+\draw[arrow] (fuse) -- (score);
+\draw[arrow] (score) -- (perm);
+\draw[arrow] (perm) -- (api);
+\draw[arrow] (api) -- (ui);
+\end{tikzpicture}
+\caption{Layered architecture of SYSTEMOS, drawn with the same diagrammatic
+convention as the hybrid multi-agent architecture figure in Borse and A.~M.
+\cite{borse2026railreserve}: cylindrical nodes denote persisted data stores
+and dashed bounding boxes group modules that share a single responsibility.
+The statistical and machine learning
+layers in the Analysis Layer consume identical telemetry independently and
+are combined only at the fusion stage in the Deterministic Decision Backend,
+so a failure in the machine learning path degrades the system to the
+statistical path rather than interrupting monitoring.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Telemetry Acquisition and Windowed Features}
+A background collector built on the \texttt{psutil} cross-platform process and
+system utilities library \cite{rodola2023psutil} samples the host at a
+configurable interval, three
+seconds by default, recording a system-level vector and a per-process snapshot
+under a single shared timestamp so that system and process observations remain
+correlatable. Six system quantities are tracked:
+\begin{equation}
+M = [u_{\text{cpu}},\; u_{\text{ram}},\; r_{d},\; w_{d},\; s_{n},\; r_{n}]
+\end{equation}
+denoting processor and memory utilization percentages and disk read, disk
+write, network send and network receive byte rates respectively.
+
+Raw samples are not treated as independent training observations. Instead,
+consecutive samples are grouped into non-overlapping windows of $N = 10$
+samples, and each window is summarised into a fixed-length feature vector. For
+each metric $m$ the window contributes mean, sample standard deviation, linear
+trend slope, 95th percentile, minimum, maximum and most recent value, augmented
+by a memory growth rate and cyclical time-of-day context:
+\begin{equation}
+F_w = \bigcup_{m \in M}
+\big[\mu_m,\; \sigma_m,\; \beta_m,\; P^{95}_m,\; \min_m,\; \max_m,\; x^{\text{last}}_m\big]
+\;\cup\; [\,g_{\text{ram}},\; h,\; d\,]
+\end{equation}
+where $\beta_m$ is the ordinary least squares slope over the window index,
+$g_{\text{ram}}$ is the memory growth rate in percentage points per minute, and
+$h$ and $d$ encode hour of day and day of week. Windowing both suppresses
+single-sample noise and reduces the volume of training data by an order of
+magnitude.
+
+\subsection{Per-Machine Adaptive Threshold Learning}
+Thresholds are derived exclusively from the host's own history. Given the
+observed values $X_m$ of metric $m$ over a learning period, the system computes
+the median $\tilde{x}$ and the median absolute deviation
+\begin{equation}
+\mathrm{MAD} = \operatorname{median}\big(\,|x_i - \tilde{x}|\,\big),
+\qquad
+\hat{\sigma} = 1.4826 \cdot \mathrm{MAD}
+\end{equation}
+where the constant $1.4826$ makes $\hat{\sigma}$ consistent with the standard
+deviation under normality \cite{rousseeuw1993alternatives}. Concretely, the
+median $\tilde{x}$ is the middle value of the sorted history and is therefore
+unaffected by a small number of extreme readings, whereas the mean shifts
+toward every outlier it absorbs. $\mathrm{MAD}$ repeats the same idea one level
+down: instead of averaging the \emph{squared} deviations from the mean, as
+the standard deviation does, it takes the \emph{median} of the absolute
+deviations from the median, so a single extreme window can shift it by at
+most one rank position rather than by its full magnitude. Robust statistics
+are used in preference to the mean and standard deviation precisely because the
+learning period is drawn from live operation and may contain transient events
+\cite{leys2013mad} -- for example, a short burst of antivirus scanning or a
+one-off build job that is not representative of how the machine normally
+behaves. Were the mean and standard deviation used instead, such a burst
+would pull the learned baseline toward itself, making the system progressively
+less sensitive to exactly the kind of deviation it exists to detect.
+
+$\tilde{x}$ and $\hat{\sigma}$ are not themselves the quantities reported to the
+user as alert boundaries; they are retained as supporting diagnostic context
+(Table~\ref{tab:thresholds}) alongside the mean, standard deviation and an
+exponentially weighted moving average. The boundaries shown on the dashboard are instead anchored directly on
+order statistics of the same learning window, which keeps them interpretable
+to a user reading the dashboard as "the band containing the middle 80\% of
+this machine's history" rather than as a multiple of an abstract scale
+parameter:
+\begin{equation}
+\big[\,\ell_m,\, u_m\,\big] = \big[P^{10}_m,\, P^{90}_m\big],
+\quad
+W_m = P^{95}_m,
+\quad
+C_m = P^{99}_m
+\end{equation}
+giving a normal range, a warning threshold and a critical threshold. The median,
+mean, standard deviation, MAD and an exponentially weighted moving average are
+retained alongside these boundaries as supporting context rather than as alert
+criteria.
+
+Two safeguards govern the learning process. First, windows overlapping a period
+for which a diagnosis event was previously recorded are excluded from the
+baseline, so an episode already identified as abnormal cannot be learned as
+normal. Second, a proposal whose learned normal ceiling differs from the
+currently approved value by more than a configured fraction $\tau = 0.30$ is
+flagged for human review:
+\begin{equation}
+\left| \frac{u_m^{\text{new}} - u_m^{\text{approved}}}{u_m^{\text{approved}}} \right| \ge \tau
+\;\Longrightarrow\; \text{flag for review}
+\end{equation}
+This addresses the failure mode in which a machine under sustained degradation
+gradually relearns its degraded state as acceptable. No learned threshold takes
+effect automatically; each is persisted as a proposal and becomes active only
+on explicit user approval, with the previous value retained and marked
+superseded so the change history remains auditable.
+
+\subsection{Unsupervised Multivariate Anomaly Detection}
+Individual metric thresholds cannot capture anomalous \emph{combinations} in
+which no single quantity crosses its own boundary. An Isolation Forest
+\cite{liu2008isolation}, using the implementation provided by scikit-learn
+\cite{pedregosa2011scikit}, is therefore trained over the windowed feature
+vectors.
+The algorithm is appropriate here for three reasons: it requires no labelled
+anomalies, which are unavailable; its linear time and low memory profile suit a
+tool that must not itself become a load on the monitored host; and it operates
+without density estimation in a feature space where the metrics are measured in
+incomparable units.
+
+Training requires a minimum of 50 usable windows. Below this the system reports
+a calibrating state rather than producing a model, since a forest fitted to a
+handful of windows in a high-dimensional feature space memorises rather than
+generalises. This 50-window minimum applies to the production model that is
+persisted, registered and used for live scoring. Section~IV-E reports a
+separate demonstration carried out at only 12 windows; that count is not a
+smaller instance of the same production model but an explicitly disposable,
+in-memory model fitted inside the simulation path described in Section~III-G,
+whose sole purpose is to exercise the fusion and reporting logic on labelled
+synthetic data when organically occurring anomalies are not available on a
+healthy machine. It is never registered, never used for live scoring, and its
+output is not evidence of production-grade detection accuracy at 12 samples;
+that evidence requires the 50-window-minimum model and is identified in
+Section~IV-G as outstanding future work. The raw score $s(x)$ returned by the model is mapped to a bounded
+display value through a logistic transform
+\begin{equation}
+a(x) = \frac{1}{1 + e^{\,k\, s(x)}}, \qquad k = 10
+\end{equation}
+chosen because it is strictly monotonic in $s(x)$ and therefore preserves the
+ordering of samples, unlike a clipped linear rescaling. This value is
+explicitly not presented as a calibrated probability, as no calibration
+procedure has been performed.
+
+Because the Isolation Forest yields no native per-sample feature attribution,
+explanations are produced by an interpretable supporting statistic: the
+standardised deviation of each feature from the training distribution,
+\begin{equation}
+z_j = \frac{x_j - \mu_j^{\text{train}}}{\sigma_j^{\text{train}}}
+\end{equation}
+with features ranked by $|z_j|$. The interface states that this is a
+statistical description of what was unusual about the sample and not a causal
+attribution from the ensemble.
+
+\subsection{Short-Horizon Predictive Analysis}
+Forecasting uses ordinary least squares over recent samples, consistent with
+guidance that simple methods should be exhausted before complex ones
+\cite{hyndman2021forecasting}. For horizon $h$ minutes at sampling interval
+$\Delta$, the projection and its uncertainty band are
+\begin{equation}
+\hat{y}(h) = \beta\left(n - 1 + \frac{60h}{\Delta}\right) + \alpha,
+\qquad
+\epsilon(h) = \sigma_r\left(1 + \frac{\sqrt{60h/\Delta}}{10}\right)
+\end{equation}
+where the ordinary least squares fit is taken over the $n$ most recent samples
+of the metric, indexed $0, 1, \dots, n-1$ along the horizontal axis, with
+$\alpha$ the fitted intercept and $\beta$ the fitted slope per sample; the term
+$n - 1 + 60h/\Delta$ is accordingly the sample index that lies $h$ minutes
+beyond the last observed sample at interval $\Delta$, and $\sigma_r$ is the
+residual standard error of that same fit. The band widens with
+horizon, reflecting that extrapolation becomes less reliable with distance.
+
+A linear extrapolation is unbounded and will, projected far enough, predict
+physically impossible values. Every forecast is therefore clamped to the
+metric's valid domain: all tracked quantities are non-negative, and percentage
+metrics are additionally capped at 100. Forecasts are suppressed entirely below
+20 samples rather than being produced from insufficient history.
+
+\subsection{Intelligence Fusion by Corroboration}
+The fusion layer determines reported severity from the number of agreeing
+independent evidence sources rather than from the confidence of any single one.
+Five sources are considered: the machine learning anomaly signal, the
+statistical threshold layer, the persistence state machine, the rule-based
+diagnosis engine, and process attribution. These five sources are not
+interchangeable: four of them (the ML signal, the persistence state machine,
+the rule-based diagnosis engine below its own critical rule, and process
+attribution) report probabilistic or heuristic evidence that must be
+corroborated before it is trusted, whereas the statistical threshold layer's
+own critical rule (a reading at or above the critical boundary $C_m$ of
+Eq.~(4), denoted Rule~E) is a direct, deterministic measurement with no model
+inference involved. Severity is therefore computed in two tiers. Rule~E, if
+triggered, sets HIGH immediately and independently of corroboration, because
+it asserts nothing beyond what was directly measured. Otherwise, severity is
+set from $k$, the count of agreeing sources among the remaining four:
+\begin{equation}
+\text{severity} =
+\begin{cases}
+\text{HIGH}, & \text{Rule~E}\\
+\text{HIGH}, & \lnot\text{Rule~E},\; k \ge 3\\
+\text{MEDIUM}, & \lnot\text{Rule~E},\; k = 2\\
+\text{LOW}, & \lnot\text{Rule~E},\; k = 1\\
+\text{NONE}, & \lnot\text{Rule~E},\; k = 0
+\end{cases}
+\end{equation}
+where $\text{Rule~E}$ denotes that the deterministic critical rule has
+triggered and $\lnot\text{Rule~E}$ that it has not.
+A consequence of this split is that a machine learning prediction unaccompanied
+by any corroborating source is always capped at LOW and labelled uncorroborated
+regardless of its score, since $k=1$ from the ML signal alone can reach at most
+the $k=1$ branch; this is a deliberate design constraint, so that a single
+unverified model output can never by itself raise a critical alert. The
+statistical layer's Rule~E is the sole exception to the corroboration
+requirement, and the converse protection consequently also holds: an untrained
+or failed model leaves Rule~E, and the deterministic diagnostic capability it
+represents, unaffected.
+
+\subsection{Explainable Application Review Scoring}
+Applications are assessed for suitability for user review using a transparent
+weighted sum rather than an opaque classifier:
+\begin{equation}
+R = 100 \cdot \big(w_d D + w_m M + w_c C + w_a A\big)
+\end{equation}
+with weights $w_d = 0.35$, $w_m = 0.30$, $w_c = 0.15$, $w_a = 0.20$ fixed so
+that idle duration and memory footprint, the two quantities most directly
+observable from telemetry alone, together account for 65\% of the score,
+while background processor usage and anomaly attribution act as secondary
+corroborating factors. Each factor is a direct measurement clamped against a
+fixed reference ceiling rather than a learned or relative quantity, so the
+score remains comparable across applications and across machines:
+\begin{equation}
+D = \min\!\left(\frac{t_{\text{idle}}}{T_{\max}}, 1\right), \;\;
+M = \min\!\left(\frac{\text{mem}}{\text{Mem}_{\max}}, 1\right)
+\end{equation}
+\begin{equation}
+C = \min\!\left(\frac{u_{\text{cpu}}^{\text{bg}}}{C_{\max}}, 1\right)
+\end{equation}
+where $t_{\text{idle}}$ is the time since the application last held foreground
+focus or received user input, $\text{mem}$ is its current resident memory, and
+$u_{\text{cpu}}^{\text{bg}}$ is its processor utilization while in the
+background, each clamped at 1 once it reaches its ceiling so that an
+extreme outlier on one factor cannot by itself saturate the score. The anomaly
+factor $A$ is the corresponding process's attribution weight from the fusion
+layer of Section~III-E when that process was named in a corroborated anomaly,
+and 0 otherwise, so $A$ reflects evidence the system has already corroborated
+rather than an unverified model score. The score is presented
+as an indication of suitability for review, never as a determination that an
+application is unnecessary. Processes classified as protected or as having
+insufficient identifying information, and the application currently holding
+foreground focus, are excluded from scoring entirely. Scoring is performed per
+process but resolved per application, so a browser comprising many helper
+processes yields one suggestion rather than many.
+
+\subsection{Permission-Based Graceful Closure}
+Where the user elects to act, closure is governed by an allow-list policy
+evaluated at the moment of action rather than at the moment of recommendation.
+A process is eligible only if it satisfies every condition: it exists and is
+inspectable; its creation time matches that recorded when the recommendation was
+produced, defeating identifier reuse in the interval; its identifier exceeds the
+reserved range; its name appears in neither the protected system set nor the
+security software set; the existing safety classifier does not mark it
+protected; its resolved identity role is that of a user application with
+sufficient confidence; its executable path is known and lies outside the system
+directory; and it is owned by the current user. Failure of any condition
+produces a refusal with a machine-readable reason, and both approvals and
+refusals are recorded with the full check-by-check audit trail.
+
+Closure itself is performed by posting \texttt{WM\_CLOSE} to the verified
+top-level windows of the target process, which is the same request generated by
+clicking a window's close control. The asynchronous \texttt{PostMessageW} is
+used rather than the synchronous variant so that an application displaying a
+modal save prompt cannot block the caller. If the process does not exit within
+the timeout, the outcome is reported and the sequence terminates. There is no
+escalation path: an application displaying an unsaved-work prompt represents
+correct operation, not an obstacle to overcome.
+
+\subsection{Feedback Learning and System Health Score}
+User decisions are recorded as preference data, held separately from model
+predictions and from measured outcomes. A declined suggestion is treated as a
+statement of preference and never as a label asserting that the underlying
+detection was incorrect. Repeated declines attenuate an application's review
+score by a bounded factor, reducing repetition without ever silently suppressing
+it; permanent suppression remains an explicit user action.
+
+The overall health score is computed as 100 less five named weighted deductions
+covering resource pressure, sustained utilization, anomaly evidence, predictive
+warnings and historical trend, with weights 30, 25, 25, 12 and 8 respectively.
+Critically, resource pressure is measured against the machine's own approved
+learned thresholds:
+\begin{equation}
+p_m =
+\begin{cases}
+0 & x_m \le u_m\\[2pt]
+\min\!\left(\dfrac{x_m - u_m}{C_m - u_m},\, 1\right) & x_m > u_m
+\end{cases}
+\end{equation}
+so that usage within the learned normal range incurs no penalty however high it
+is in absolute terms. Where no threshold has yet been approved for a metric,
+that metric contributes no deduction and the interface states this, rather than
+substituting a default.
+
+%=============================================================================
+\section{System Implementation}
+
+\subsection{Module Organisation and Failure Isolation}
+The backend is implemented in Python using FastAPI, with the machine learning
+subsystem confined to a dedicated package comprising feature engineering, data
+preparation, the anomaly model, threshold optimizer, prediction engine, process
+intelligence, recommendation engine, feedback learning, fusion, health scoring,
+model management and simulation. Integration with the pre-existing analysis
+pipeline occurs at exactly two call sites, each individually wrapped so that a
+failure in anomaly scoring cannot affect the application review scan and
+neither can affect the deterministic rules layer above them.
+
+\subsection{Storage and Schema Migration}
+Persistence uses SQLite in write-ahead logging mode. Eight tables were added for
+the learning subsystem, covering model metadata, machine learning anomalies,
+adaptive thresholds, predictions, application recommendations, action requests,
+feedback and health score snapshots, together with additive column migrations to
+existing tables. All schema changes are expressed as idempotent create-if-absent
+statements and additive column additions, so that an existing installation
+upgrades in place. Migration against a populated 6\,MB production database
+preserved all 546 system metric rows, 8{,}867 process snapshots and 70 diagnosis
+events.
+
+\subsection{Model Lifecycle and Background Training}
+Trained models are serialised with joblib and registered in a metadata table
+recording algorithm, version, training sample count, feature list and status.
+A new artifact is written and its metadata committed before any previous
+artifact is removed, so an interrupted or failed retraining leaves the last
+working model intact. Training runs on a background daemon thread under a
+non-blocking lock; a request arriving while a run is in progress is rejected
+rather than queued, preventing redundant jobs from accumulating.
+
+\subsection{Interface and Simulation Mode}
+Twenty-three REST endpoints expose the subsystem, consumed by a Next.js
+dashboard presenting overview, adaptive thresholds, anomaly intelligence,
+predictive analytics, application optimization, model learning, simulation and
+settings views. No endpoint accepts a process identifier as a parameter; the
+only closure route is addressed by recommendation identifier, so an unrestricted
+termination endpoint cannot be reached.
+
+Demonstrating learned behaviour is difficult on a healthy machine, since the
+conditions of interest occur rarely. A simulation mode therefore generates
+labelled synthetic telemetry for eight scenarios and passes it through the real
+analysis functions. Unlike conventional demonstration modes that inject
+synthetic data into the live pipeline, this implementation persists nothing: it
+imports no database module, fits any demonstration model in memory, and
+discards all results after the response. Synthetic processes are named with an
+explicit marker and assigned identifiers outside the plausible range, so
+simulated output cannot be mistaken for a real observation.
+
+%=============================================================================
+\section{Results and Discussion}
+
+The system was deployed on a Windows~11 workstation and evaluated across
+threshold learning, adaptive versus fixed threshold behaviour, whole-machine
+scanning, detection under controlled synthetic conditions, computational
+overhead and safety verification.
+
+\subsection{Per-Machine Threshold Learning}
+Thresholds were learned for all six tracked metrics from the host's own
+recorded history. Fig.~\ref{fig:thresholds} shows the approval interface, which
+presents the currently active threshold alongside the newly proposed one so the
+user can see exactly what would change before accepting it.
+Table~\ref{tab:thresholds} reports the learned processor and memory boundaries
+together with their supporting statistics at two points during the evaluation,
+illustrating how the boundaries tighten as observations accumulate. The
+reported confidence rises from 10\% to 46\% as the sample count grows from 51
+to 232; the confidence term scales with sample count toward a target of 500
+samples, and the system reports a provisional baseline as provisional rather
+than presenting it as established.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{paper_figures/fig3_adaptive_thresholds.jpg}
+\caption{Adaptive threshold approval interface showing the active threshold and
+the newly learned proposal side by side, with confidence, sample count and the
+supporting robust statistics. No learned threshold takes effect without
+explicit approval.}
+\label{fig:thresholds}
+\end{figure}
+
+\begin{table}[t]
+\caption{Thresholds Learned From Host Telemetry}
+\label{tab:thresholds}
+\centering
+\footnotesize
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+& \multicolumn{2}{c}{\textbf{51 samples}} & \multicolumn{2}{c}{\textbf{232 samples}}\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+\textbf{Quantity} & \textbf{CPU} & \textbf{RAM} & \textbf{CPU} & \textbf{RAM}\\
+\midrule
+Normal range (low)   & 24.7\% & 64.1\% & 21.8\% & 69.8\% \\
+Normal range (high)  & 45.4\% & 83.8\% & 49.4\% & 73.0\% \\
+Warning threshold    & 50.0\% & 84.3\% & 55.6\% & 74.2\% \\
+Critical threshold   & 63.3\% & 85.8\% & 61.3\% & 84.4\% \\
+Median               & 34.1   & 71.9   & ---    & ---    \\
+Mean                 & 34.93  & 71.16  & ---    & ---    \\
+Standard deviation   & 9.77   & 6.78   & ---    & ---    \\
+Median abs.\ dev.    & 3.90   & 5.90   & ---    & ---    \\
+Reported confidence  & 10\%   & 10\%   & 46\%   & 46\%   \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Both columns of Table~\ref{tab:thresholds} are \emph{proposals} generated by
+the learner, not necessarily the boundary active on the host at that moment:
+as stated in Section~III-B, a newly learned boundary only replaces the
+previously approved one once the user accepts it through the interface of
+Fig.~\ref{fig:thresholds}. The RAM normal-range ceiling falls from 83.8\% at 51
+samples to 73.0\% at 232 samples as more history narrows the estimate; this is
+the learner proposing a tighter boundary, not the host's behaviour changing.
+The 72.2\% reading discussed next in Section~IV-B was observed while the
+51-sample boundary (ceiling 83.8\%) was still the \emph{approved, active}
+threshold, before the tighter 232-sample proposal had been reviewed, so the
+two figures describe two different points in the approval history rather than
+being in tension with one another. A reading of 72.2\% taken after the tighter
+boundary is approved would instead sit close to its ceiling and would no
+longer clear it by the same margin -- a direct illustration of why the
+30\%-change review gate of Eq.~(5) exists.
+
+\subsection{Adaptive Versus Fixed Threshold Behaviour}
+The central claim of this work is that identical readings should receive
+different verdicts on different machines. This was observed directly. With the
+memory threshold then approved at a learned normal ceiling of 83.8\% (the
+51-sample boundary of Table~\ref{tab:thresholds}), the host was
+sampled at 72.2\% memory utilization. The health score remained at 100 with a
+resource pressure deduction of zero and the explanation \textit{all metrics with
+a learned baseline are inside their normal range}.
+
+A conventional monitor applying a fixed 70\% memory warning would have raised an
+alert on this identical reading. Conversely, a machine whose learned ceiling was
+35\% would have received a non-zero pressure deduction at the same 72.2\%. The
+reading is unchanged; only the learned context differs, which is precisely the
+intended behaviour. Both directions of this property are enforced by paired
+automated tests.
+
+The health score remains explainable as it moves. Fig.~\ref{fig:overview} shows
+a later observation in which the score stood at 94.7, with the interface
+attributing the change to a specific component and metric: \textit{score
+declined by 5.3 points, mainly because historical trends increased by 2.7
+points (cpu\_percent)}. Each of the five deduction components is listed with its
+individual contribution, so the score is never presented as an unexplained
+number.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{paper_figures/fig2_ai_overview.jpg}
+\caption{Overview showing the health score with its five named deduction
+components and an attributed reason for the change, alongside model status and
+optimization statistics. Quantities that have not been measured, such as
+released memory, are reported as unmeasured rather than as zero.}
+\label{fig:overview}
+\end{figure}
+
+\subsection{Whole-Machine Review Scan}
+The dashboard profiling pass is capped at 120 processes to preserve interface
+responsiveness. The review scan, which runs on a background cadence and is not
+subject to the same latency constraint, was separated and given a wider bound.
+On the evaluation host the dashboard pass profiled 118 processes while the
+review scan profiled 284, covering essentially every process visible to the
+user. Classification across the full scan yielded 161 protected or system
+processes, 106 background processes, 14 active applications and 3 review
+candidates.
+
+All three review candidates were browser processes, holding 684\,MB, 497\,MB and
+443\,MB respectively at 0\% processor utilization. Resolved per application,
+these produced a single suggestion with a review score of 48.8 and a safety
+classification of safe to review. This illustrates the per-application
+resolution described in Section~III-F: scoring per process would have reported
+the browser as many separate suggestions for what the user perceives as one
+application.
+
+Fig.~\ref{fig:review} shows the resulting suggestion as presented to the user.
+The score is labelled \textit{suitability, not certainty}, the four contributing
+factors are itemised with their individual magnitudes, and the caveat that
+background work and unsaved data cannot be ruled out from telemetry alone is
+displayed alongside the four available actions.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{paper_figures/fig4_application_review.jpg}
+\caption{Explainable application review suggestion. The review score decomposes
+into its four named contributing factors, and the four user actions correspond
+to approval, retention, deferral and permanent suppression.}
+\label{fig:review}
+\end{figure}
+
+\subsection{Live Operational Verification of the Review Gate}
+Section~III-B's 30\% review-flagging rule (Eq.~(5)) exists to catch the case
+where a newly learned proposal drifts far enough from the currently approved
+threshold that it should not be applied silently. This was observed firing
+unprompted, rather than constructed as a test, during the evaluation window:
+as additional history accumulated past the 232-sample snapshot of
+Table~\ref{tab:thresholds}, the learner proposed a tightened CPU normal-range
+ceiling of 31.4\%, a 31\% relative change from the 45.4\% ceiling then
+approved (Fig.~\ref{fig:reviewgate}). The interface surfaced the proposal with the explicit warning
+\textit{``Learned normal range shifted 31\% from the currently approved
+threshold (45.4 $\to$ 31.4); review before approving, since sustained resource
+pressure can otherwise be learned as the new normal''} and withheld automatic
+application pending explicit approval, exactly as Section~III-B specifies.
+Reported confidence for this proposal had risen to 14\% at 71 samples, up from
+the 10\% at 51 samples recorded for the currently approved value in
+Table~\ref{tab:thresholds}, consistent with the confidence term's intended
+scaling toward the 500-sample target described in Section~IV-A rather than
+with any discontinuity in the underlying metric. This is a single-host
+observation, not a substitute for the
+multi-machine study identified as future work in Section~IV-G, but it is
+genuine operational evidence, captured from the running system rather than
+simulated, that the review gate activates under the exact condition it was
+designed for.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{paper_figures/fig6_review_gate_live.jpg}
+\caption{Live capture of the adaptive-threshold interface during the evaluation
+window. The proposed CPU boundary (right) differs from the currently approved
+one (left) by 31\%, and the interface surfaces the resulting review warning
+rather than applying the proposal automatically, directly exhibiting the
+Eq.~(5) review-gate rule under organically occurring drift rather than a
+constructed scenario.}
+\label{fig:reviewgate}
+\end{figure}
+
+\subsection{Detection Under Controlled Conditions}
+Because anomalous conditions cannot be summoned on demand on a healthy machine,
+detection was exercised through the simulation mode. As noted in
+Section~III-C, the model used here is the disposable in-memory demonstration
+model, fitted on only 12 calm synthetic windows, and is deliberately far below
+the 50-window minimum enforced for the production model; the result below
+therefore demonstrates that the fusion and reporting pipeline behaves
+correctly end-to-end, not that 12 windows are sufficient for production-grade
+detection. In the memory pressure
+scenario, this demonstration model flagged 12 of 12 event
+windows as unusual while flagging 4 of 12 baseline windows, the latter
+reflecting the contamination assumption of the Isolation Forest under automatic
+contamination settings. Fusion reported MEDIUM rather than HIGH severity for
+this scenario, with two corroborating sources, correctly declining to escalate
+on the strength of the model signal alone. Fig.~\ref{fig:simulation} shows the
+complete output, in which the forecast also demonstrates the domain clamping of
+Section~III-D: the projected memory value saturates at 100\% rather than
+extrapolating to a physically impossible figure.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{paper_figures/fig5_simulation.jpg}
+\caption{Simulation output for the memory pressure scenario. Threshold learning
+uses the calm phase only; the in-memory demonstration model flags 12 of 12
+event windows against 4 of 12 baseline windows; the forecast saturates at the
+domain bound; and fusion reports MEDIUM from two corroborating sources rather
+than escalating on the model signal alone.}
+\label{fig:simulation}
+\end{figure}
+
+\subsection{Computational Overhead}
+A monitoring system must not itself constitute a meaningful load on the host it
+observes. Table~\ref{tab:perf} summarises measured overhead. The review scan
+requires approximately 3.8\,s when it rebuilds, but is throttled to once per
+minute; on the remaining nineteen of twenty collection cycles it returns in
+0.022\,ms, which is negligible. For context, the pre-existing telemetry
+collection pass on this host required 18.0\,s for 292 processes, a documented
+characteristic of per-process metadata queries on Windows and substantially
+larger than any cost introduced by the learning subsystem.
+
+\begin{table}[t]
+\caption{Measured System Performance}
+\label{tab:perf}
+\centering
+\footnotesize
+\begin{tabular}{@{}lc@{}}
+\toprule
+\textbf{Metric} & \textbf{Observed Value} \\
+\midrule
+Review scan (rebuild, 600 process bound) & 3.8\,s \\
+Review scan (throttled cycle)            & 0.022\,ms \\
+Dashboard profiling pass (120 bound)     & 4.1\,s \\
+Processes profiled, dashboard pass       & 118 \\
+Processes profiled, review scan          & 284 \\
+Minimum windows required for training    & 50 \\
+Window size                              & 10 samples \\
+Automated tests passing                  & 408 \\
+Records preserved through migration      & 9{,}483 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Operational Snapshot and a Direct Closure-Safety Test}
+The results of Sections~IV-C through~IV-E derive from a single evaluation
+host, and detection specifically was exercised only through the labelled
+simulation path of Section~III-G; Section~IV-G identifies a multi-day,
+multi-machine, operator-labelled accuracy and false-alarm study as the
+corresponding piece of outstanding future work, and no such claim is made
+here. What this section reports instead are two things that were directly
+measured on the running system rather than simulated or projected.
+
+First, an independent, later whole-machine scan on the same evaluation host
+(Fig.~\ref{fig:livescan}) found 297 processes in the snapshot, one high
+resource consumer, and two review candidates together accounting for an
+estimated 897.2\,MB of reclaimable memory -- different counts from the
+284-process, three-candidate scan of Section~IV-C, which is expected: the set
+of running applications on a real desktop changes between sessions, and this
+difference is itself evidence that the reported numbers track the live
+machine state rather than a fixed canned response.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{paper_figures/fig7_process_review_live.jpg}
+\caption{A later, independent whole-machine scan on the same evaluation host,
+captured during this work's verification pass. Process and candidate counts
+differ from the Section~IV-C scan because the set of running applications had
+changed between sessions.}
+\label{fig:livescan}
+\end{figure}
+
+Second, the non-destructive closure guarantee of Section~III-F was tested
+directly against a live process rather than verified only by static analysis.
+Because exercising it through the dashboard's own recommendation flow would
+additionally require a process to first satisfy the idle-surfacing policy of
+Section~IV-C, the test instead invoked
+\texttt{window\_closer.request\_graceful\_close} -- the same function, and the
+only function, that the closure API route calls -- directly against the
+process identifier of a purpose-built window holding deliberately unsaved
+content and configured to respond to a close request exactly as a real
+unsaved-document application does: by presenting a save-confirmation dialog
+that blocks on user input rather than exiting. Table~\ref{tab:closuretest}
+reports the measured outcome of that call.
+
+\begin{table}[t]
+\caption{Directly Measured Closure-Safety Test Result}
+\label{tab:closuretest}
+\centering
+\footnotesize
+\begin{tabular}{@{}lc@{}}
+\toprule
+\textbf{Measured quantity} & \textbf{Observed value} \\
+\midrule
+Method used & \texttt{wm\_close} \\
+Top-level windows signalled & 1 / 1 \\
+Process exited within timeout & No \\
+Timeout configured & 6.0\,s \\
+Elapsed before timeout report & 6.14\,s \\
+Reported outcome & ``still running'' (not forced) \\
+Process alive after the call returned & Yes \\
+Unsaved content lost or silently saved & No \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The target window received exactly one \texttt{WM\_CLOSE}, raised its own
+save-confirmation dialog in response, and was confirmed still running after
+the call's 6-second timeout elapsed and reported itself as ``still running''
+rather than attempting any stronger action -- the same outcome Section~III-F
+specifies for an application that does not exit on request. The window and its
+unsaved content were still present and were torn down afterward only by the
+test harness itself, as ordinary test cleanup, not by SYSTEMOS. This is a
+single directly observed trial of the closure mechanism against one
+purpose-built window, not a survey across diverse real applications; broadening
+it to a range of real third-party applications with unsaved-work prompts, run
+on multiple machines and tallied against operator judgement, remains the
+future-work item stated in Section~IV-G.
+
+\subsection{Safety Verification}
+The non-destructive guarantee is verified structurally rather than by
+inspection. Abstract syntax tree analysis of every module on the closure path
+confirms the absence of calls to process termination primitives, of subprocess
+imports, and of any window message other than \texttt{WM\_CLOSE}. Further tests
+confirm that no route accepts a process identifier, that a closure request
+against a recommendation in any state other than approved is refused and
+recorded, that a creation-time mismatch is rejected as identifier reuse, and
+that protected processes, security software, processes owned by other users and
+processes of indeterminate identity are each refused with a distinct reason. The
+full suite comprises 408 tests.
+
+\subsection{Failure Case Analysis and Limitations}
+Three limitations merit explicit statement. First, the evaluation baseline is
+short. Thresholds were learned from tens of samples rather than the days of
+history that would yield high confidence, and the anomaly model remained in its
+calibrating state on the evaluation host, having not accumulated the required
+50 windows. Detection results reported here therefore derive from the simulation
+path rather than from organically occurring incidents, and longitudinal
+validation across multiple machines and multiple days remains outstanding.
+
+Second, visibility is bounded by privilege. The system deliberately does not
+require administrative rights, so processes owned by other users or running
+elevated are not observable. A whole-machine scan is therefore accurately
+described as covering every process visible to the invoking user.
+
+Third, per-tab browser resource attribution is not possible. The browser
+extension holds only tab metadata permissions, and the browser platform exposes
+no trustworthy per-tab processor or memory figures to extensions. The system
+consequently reports browser resource usage at process level and provides
+per-tab idle tracking and approved tab closure, declining to synthesise per-tab
+resource figures that cannot be measured. Two further behaviours observed during
+development are noted as design decisions rather than defects: an unbounded
+linear forecast initially produced physically impossible negative values before
+domain clamping was introduced, and a forecast of a percentage metric saturates
+at 100 rather than extrapolating beyond it.
+
+%=============================================================================
+\section{Conclusion}
+
+This paper presented SYSTEMOS, a local-first monitoring framework that learns
+each machine's own normal behaviour and reasons about deviation relative to that
+learned baseline rather than to a universal fixed threshold. The system combines
+robust median-based threshold learning, an Isolation Forest over aggregated
+telemetry windows, bounded short-horizon forecasting, and a fusion layer that
+makes severity a function of corroboration among independent evidence sources
+rather than of any single model's confidence.
+
+The central property was demonstrated directly on a single deployment host over
+the evaluation window described in Section~IV: a memory reading of 72.2\%,
+which a conventional fixed threshold would flag, was correctly reported as
+healthy against that host's then-approved learned normal ceiling of 83.8\%,
+while the identical reading would be penalised on a machine with a lower
+learned baseline, a property enforced by paired automated tests rather than
+observed on a second physical machine in this evaluation. The same host's
+whole-machine scan profiled 284 processes and resolved three browser
+processes into a single explainable review suggestion. Where the system acts, it
+does so only after explicit approval, revalidates process identity at the moment
+of action to defeat identifier reuse, and issues a polite close request that
+leaves the application in control of its own shutdown, with the absence of any
+forced-termination path verified both structurally, by abstract syntax tree
+analysis, and dynamically, by invoking the closure path directly against a
+live process holding unsaved content and confirming it issued exactly one
+close request and reported the process as still running rather than escalating.
+The multivariate anomaly detector itself was exercised only through labelled
+synthetic scenarios in the simulation path, not against an organically
+occurring incident or a second machine, and its behaviour under real,
+unlabelled operating conditions at production training size remains to be
+demonstrated.
+
+Throughout, the system distinguishes what it has measured from what it has not.
+Unmeasured quantities are reported as unmeasured rather than as zero, anomaly
+scores are explicitly not presented as calibrated probabilities, forecasts carry
+widening uncertainty bands and are withheld entirely below a minimum history,
+and a model with insufficient training data reports a calibrating state rather
+than producing output.
+
+Future work follows directly from the limitations identified. The most immediate
+requirement is longitudinal evaluation across a population of machines over
+days rather than minutes, which would both raise learned confidence to
+meaningful levels and permit the anomaly model to be assessed against
+organically occurring incidents rather than synthetic ones. Calibration of
+anomaly scores against observed outcomes would allow them to be presented as
+probabilities. Finally, extending the browser integration to additional
+browsers, and incorporating measured post-action outcomes into the review
+scoring function so that recommendations improve from their own demonstrated
+effectiveness, would complete the feedback loop that the present architecture
+prepares for but does not yet close.
+
+%=============================================================================
+\enlargethispage{3\baselineskip}
+\begin{thebibliography}{00}
+
+\bibitem{beyer2016sre}
+B. Beyer, C. Jones, J. Petoff, and N. R. Murphy, \emph{Site Reliability
+Engineering: How Google Runs Production Systems}. Sebastopol, CA, USA:
+O'Reilly Media, 2016.
+
+\bibitem{leys2013mad}
+C. Leys, C. Ley, O. Klein, P. Bernard, and L. Licata, ``Detecting outliers: Do
+not use standard deviation around the mean, use absolute deviation around the
+median,'' \emph{Journal of Experimental Social Psychology}, vol. 49, no. 4,
+pp. 764--766, 2013.
+
+\bibitem{rousseeuw1993alternatives}
+P. J. Rousseeuw and C. Croux, ``Alternatives to the median absolute deviation,''
+\emph{Journal of the American Statistical Association}, vol. 88, no. 424,
+pp. 1273--1283, 1993.
+
+\bibitem{chandola2009survey}
+V. Chandola, A. Banerjee, and V. Kumar, ``Anomaly detection: A survey,''
+\emph{ACM Computing Surveys}, vol. 41, no. 3, pp. 1--58, 2009.
+
+\bibitem{hodge2004survey}
+V. J. Hodge and J. Austin, ``A survey of outlier detection methodologies,''
+\emph{Artificial Intelligence Review}, vol. 22, no. 2, pp. 85--126, 2004.
+
+\bibitem{liu2008isolation}
+F. T. Liu, K. M. Ting, and Z.-H. Zhou, ``Isolation forest,'' in \emph{Proc. 8th
+IEEE International Conference on Data Mining (ICDM)}, 2008, pp. 413--422.
+
+\bibitem{ahmad2017unsupervised}
+S. Ahmad, A. Lavin, S. Purdy, and Z. Agha, ``Unsupervised real-time anomaly
+detection for streaming data,'' \emph{Neurocomputing}, vol. 262, pp. 134--147,
+2017.
+
+\bibitem{siffer2017anomaly}
+A. Siffer, P.-A. Fouque, A. Termier, and C. Largouet, ``Anomaly detection in
+streams with extreme value theory,'' in \emph{Proc. 23rd ACM SIGKDD
+International Conference on Knowledge Discovery and Data Mining}, 2017,
+pp. 1067--1075.
+
+\bibitem{ribeiro2016why}
+M. T. Ribeiro, S. Singh, and C. Guestrin, ```Why should I trust you?':
+Explaining the predictions of any classifier,'' in \emph{Proc. 22nd ACM SIGKDD
+International Conference on Knowledge Discovery and Data Mining}, 2016,
+pp. 1135--1144.
+
+\bibitem{lundberg2017unified}
+S. M. Lundberg and S.-I. Lee, ``A unified approach to interpreting model
+predictions,'' in \emph{Advances in Neural Information Processing Systems 30
+(NeurIPS)}, 2017, pp. 4765--4774.
+
+\bibitem{amershi2019guidelines}
+S. Amershi \emph{et al.}, ``Guidelines for human-AI interaction,'' in
+\emph{Proc. CHI Conference on Human Factors in Computing Systems}, 2019,
+pp. 1--13.
+
+\bibitem{hyndman2021forecasting}
+R. J. Hyndman and G. Athanasopoulos, \emph{Forecasting: Principles and
+Practice}, 3rd ed. Melbourne, Australia: OTexts, 2021.
+
+\bibitem{pedregosa2011scikit}
+F. Pedregosa \emph{et al.}, ``Scikit-learn: Machine learning in Python,''
+\emph{Journal of Machine Learning Research}, vol. 12, pp. 2825--2830, 2011.
+
+\bibitem{rodola2023psutil}
+G. Rodola, ``psutil: Cross-platform process and system utilities for Python,''
+Software library, 2023. [Online]. Available: https://github.com/giampaolo/psutil
+
+\bibitem{borse2026railreserve}
+S. Borse and A.~M. Abhijit, ``RailReserve: An LLM-powered multi-agent
+framework for conversational railway ticket booking and graph-based route
+optimization,'' in \emph{Proc. 4th International Conference on Inventive
+Computing and Informatics (ICICI)}, 2026, pp. 1463--1468, doi:
+10.1109/ICICI68773.2026.11581265.
+
+\end{thebibliography}
+
+\end{document}
