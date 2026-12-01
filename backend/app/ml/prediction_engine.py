@@ -16,7 +16,12 @@ than stretching that function's signature to serve two different purposes.
 import time
 from typing import Optional
 
-import numpy as np
+try:
+    import numpy as np
+    _ML_AVAILABLE = True
+except (ImportError, OSError):
+    np = None  # type: ignore
+    _ML_AVAILABLE = False
 
 from app.database import get_connection
 from app.ml.data_preparation import fetch_system_metric_range

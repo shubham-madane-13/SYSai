@@ -13,8 +13,14 @@ import math
 import time
 from typing import Optional
 
-import numpy as np
-from sklearn.ensemble import IsolationForest
+try:
+    import numpy as np
+    from sklearn.ensemble import IsolationForest
+    _ML_AVAILABLE = True
+except (ImportError, OSError):
+    np = None  # type: ignore
+    IsolationForest = None  # type: ignore
+    _ML_AVAILABLE = False
 
 from app.ml import model_manager
 from app.ml.data_preparation import (

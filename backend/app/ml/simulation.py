@@ -31,7 +31,12 @@ simulated result can never be mistaken for a reading from this machine.
 import random
 from typing import Callable, Optional
 
-from sklearn.ensemble import IsolationForest
+try:
+    from sklearn.ensemble import IsolationForest
+    _ML_AVAILABLE = True
+except (ImportError, OSError):
+    IsolationForest = None  # type: ignore
+    _ML_AVAILABLE = False
 
 from app.ml import intelligence_fusion, prediction_engine, process_intelligence, threshold_optimizer
 from app.ml.data_preparation import segment_rows_into_windows

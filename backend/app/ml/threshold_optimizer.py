@@ -22,7 +22,12 @@ import json
 import time
 from typing import Optional
 
-import numpy as np
+try:
+    import numpy as np
+    _ML_AVAILABLE = True
+except (ImportError, OSError):
+    np = None  # type: ignore
+    _ML_AVAILABLE = False
 
 from app.database import get_connection
 from app.ml import feedback_learning
